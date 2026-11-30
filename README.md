@@ -16,9 +16,10 @@ An RSA private key signs a short-lived JWT assertion; Buzz verifies the signatur
 registered public key and returns a Bearer access token valid for one hour. The private key
 never leaves your system — there is no shared secret to intercept.
 
-> The legacy username/password (`login3`) flow is **not** used by new integrations and is not
-> part of the client. It appears only inside the setup/cleanup scripts, where an administrator
-> must briefly authenticate to create the Application Identity account and register keys.
+> Integrations should **not** use the legacy username/password (`login3`) flow; use OAuth, as
+> this sample does.  `login3` is not part of this client.  It appears only inside the setup and
+> cleanup scripts, where an administrator must briefly sign in to create the Application Identity
+> account and register keys.
 
 ---
 
@@ -127,8 +128,8 @@ exported from `BuzzApiClient.psm1`, is that check, if you want to validate a `Se
 
 Buzz retires deprecated parts of its API for users and domains created after each deprecation is
 enforced, and answers such a request with the code `ApiDeprecated` and a message naming the
-replacement. That covers obsolete commands (for example `GetUser`, replaced by `GetUser2`), the
-`api.agilixbuzz.com` endpoint, and using a password (`Login3`) session for integration work.
+replacement. That covers obsolete commands (for example `GetUser`, replaced by `GetUser2`) and the
+`api.agilixbuzz.com` endpoint.
 `BuzzApiClient` throws `BuzzApiDeprecatedException` for it and never retries. Like
 `BuzzApiThrottledException`, it derives from `System.Management.Automation.RuntimeException`, so
 existing `catch` blocks still catch it. This sample already uses

@@ -79,14 +79,13 @@ function Get-BuzzOrCreateAccount {
         $domains = Get-BuzzDomains -Server $Server -Token $Token
         if ($domains.Count -gt 0) {
             Write-Host " done`n"
-            for ($i = 0; $i -lt $domains.Count; $i++) {
-                Write-Host ('  {0,2}. {1,-30} (id: {2})' -f ($i + 1), $domains[$i][1], $domains[$i][0])
+            # Ask for the domain id itself, not a position in this list: domain ids are numbers
+            # too, so "pick a number or type an id" cannot tell the two apart.
+            $width = ($domains | ForEach-Object { "$($_[0])".Length } | Measure-Object -Maximum).Maximum
+            foreach ($d in $domains) {
+                Write-Host ('  {0}  {1}' -f "$($d[0])".PadLeft($width), $d[1])
             }
-            $choice = Read-BuzzRequired -Label "`nEnter domain number or type the domainid directly"
-            if ($choice -match '^\d+$' -and [int]$choice -ge 1 -and [int]$choice -le $domains.Count) {
-                $targetDomain = $domains[[int]$choice - 1][0]
-            }
-            else { $targetDomain = $choice }
+            $targetDomain = Read-BuzzRequired -Label "`nDomain id for the new account (from the list above)"
         }
         else {
             # An empty list is normal when the admin holds no ReadDomain right anywhere,
