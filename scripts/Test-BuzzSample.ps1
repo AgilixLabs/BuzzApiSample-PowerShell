@@ -51,7 +51,10 @@ function Invoke-Native([string]$Name, [string]$Command, [string[]]$Arguments) {
 function Assert-FailsOnPlaceholder([string]$Name, [string]$Command, [string[]]$Arguments) {
     Write-Host "-- $Name (must fail on YOUR_APPLICATION_NAME)"
     $global:LASTEXITCODE = 0
+    # Windows PowerShell 5.1 turns redirected stderr lines into errors, which 'Stop' would throw on.
+    $ErrorActionPreference = 'Continue'
     $output = @(& $Command @Arguments 2>&1 | ForEach-Object { "$_" })
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -eq 0) { throw "$Name succeeded without an application name; an unnamed copy is no longer stopped." }
     if (-not ($output | Where-Object { $_ -match 'YOUR_APPLICATION_NAME' })) {
         $output | ForEach-Object { Write-Host $_ }
@@ -76,7 +79,9 @@ $exitCode = 0
 $tempDir = $null
 Push-Location $root
 try {
-    $pwsh = [System.Environment]::ProcessPath
+    # Run the sample under this same host, so the check covers whichever edition runs it (Windows
+    # PowerShell 5.1 or PowerShell 7+).  [Environment]::ProcessPath does not exist on 5.1.
+    $pwsh = (Get-Process -Id $PID).Path
     $original = [System.IO.File]::ReadAllBytes($entryFile)
     $count = ([regex]::Matches([System.Text.Encoding]::UTF8.GetString($original), '= YOUR_APPLICATION_NAME\b')).Count
     if ($count -ne 1) {
