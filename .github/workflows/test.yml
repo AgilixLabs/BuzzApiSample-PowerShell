@@ -1,0 +1,92 @@
+# Checks the sample on Windows PowerShell 5.1 and every supported PowerShell 7 release, and runs it
+# against a real Buzz server when the test credential is available (the BUZZ_TEST_* secrets; see
+# TESTING.md).  Pull requests from forks get no secrets, so for them only the offline
+# checks run.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * 1'   # weekly, to catch server-side changes such as API deprecations
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: PowerShell ${{ matrix.ps }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows PowerShell 5.1 and every supported PowerShell 7 release.  Add each new 7.x release, and
+        # drop one once it reaches end of support.
+        include:
+          - { ps: '5.1', os: windows-latest }
+          - { ps: '7.6', os: ubuntu-latest }
+          - { ps: '7.7', os: ubuntu-latest }
+          - { ps: '7.7', os: windows-latest }
+          - { ps: '7.7', os: macos-latest }
+    steps:
+      - uses: actions/checkout@v7
+
+      # PowerShell 7 releases install as .NET tools, so every job gets the exact release it names
+      # rather than whatever the runner image has.  7.6 runs on .NET 10, 7.7 on .NET 11.
+      - uses: actions/setup-dotnet@v6
+        if: matrix.ps != '5.1'
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Install PowerShell ${{ matrix.ps }}
+        id: host
+        shell: bash
+        run: |
+          if [ '${{ matrix.ps }}' = '5.1' ]; then
+            echo "exe=powershell.exe" >> "$GITHUB_OUTPUT"
+          else
+            dotnet tool install PowerShell --version '${{ matrix.ps }}.*' --tool-path "$RUNNER_TEMP/pwsh"
+            echo "exe=$RUNNER_TEMP/pwsh/pwsh" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write the test credential
+        shell: pwsh
+        env:
+          BUZZ_TEST_SERVER_URL: ${{ secrets.BUZZ_TEST_SERVER_URL }}
+          BUZZ_TEST_OAUTH_USER_ID: ${{ secrets.BUZZ_TEST_OAUTH_USER_ID }}
+          BUZZ_TEST_OAUTH_KID: ${{ secrets.BUZZ_TEST_OAUTH_KID }}
+          BUZZ_TEST_PRIVATE_KEY: ${{ secrets.BUZZ_TEST_PRIVATE_KEY }}
+        run: |
+          if (-not $env:BUZZ_TEST_PRIVATE_KEY) {
+              Write-Output '::notice::No BUZZ_TEST_* secrets here, so the sample is not run against a server.'
+              exit 0
+          }
+          $key = Join-Path $env:RUNNER_TEMP 'buzz-test-key.pem'
+          Set-Content -Path $key -Value $env:BUZZ_TEST_PRIVATE_KEY -NoNewline
+          function Quote([string]$s) { "'" + $s.Replace("'", "''") + "'" }
+          @(
+              '@{'
+              "    ServerUrl              = $(Quote $env:BUZZ_TEST_SERVER_URL)"
+              "    ContactInformation     = '+https://github.com/${{ github.repository }}'"
+              "    ApplicationInformation = 'GitHubActions'"
+              "    OAuthUserId            = $(Quote $env:BUZZ_TEST_OAUTH_USER_ID)"
+              "    OAuthKid               = $(Quote $env:BUZZ_TEST_OAUTH_KID)"
+              "    PrivateKeyPath         = $(Quote $key)"
+              '}'
+          ) | Set-Content -Path buzz-config.psd1
+
+      - name: Show the PowerShell version
+        shell: bash
+        run: '"${{ steps.host.outputs.exe }}" -NoProfile -Command "\$PSVersionTable.PSVersion.ToString()"'
+
+      - name: Check, and run against the server
+        shell: bash
+        run: '"${{ steps.host.outputs.exe }}" -NoProfile -ExecutionPolicy Bypass -File scripts/Test-BuzzSample.ps1 -Run'
